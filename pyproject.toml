@@ -1,0 +1,25 @@
+[project]
+name = "iss-visiting-vehicles"
+version = "0.1.0"
+description = "ISS visiting-vehicle docking data, charts, station diagrams and animations from Launch Library 2"
+readme = "README.md"
+authors = [
+    { name = "trice", email = "rtphokie@gmail.com" }
+]
+requires-python = ">=3.11"
+dependencies = [
+    "matplotlib>=3.11.2",
+    "pillow>=10.1",
+    "requests>=2.34.2",
+    "tqdm>=4.70.1",
+]
+
+[project.scripts]
+iss-docking-events = "iss_visiting_vehicles.docking:main"
+iss-docking-plot = "iss_visiting_vehicles.plot:main"
+iss-station-diagram = "iss_visiting_vehicles.station:main"
+iss-animation = "iss_visiting_vehicles.animate:main"
+
+[build-system]
+requires = ["uv_build>=0.13.14,<0.14.0"]
+build-backend = "uv_build"
