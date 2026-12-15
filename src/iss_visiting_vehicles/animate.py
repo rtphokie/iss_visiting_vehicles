@@ -197,8 +197,6 @@ def main(argv=None):
     ap.add_argument('--workers', type=int, default=os.cpu_count(), help='parallel render processes')
     ap.add_argument('--light', action='store_true', help='white background instead of black')
     ap.add_argument('--color-by', choices=('mission', 'agency'), default='mission')
-    ap.add_argument('--vehicle-images', type=Path, default=Path('vehicle_images'),
-                    help='folder of custom vehicle PNGs named by family (default: vehicle_images)')
     args = ap.parse_args(argv)
 
     gif = args.output.suffix.lower() == '.gif'
@@ -245,7 +243,7 @@ def main(argv=None):
               'sliding in. Run iss-docking-events to refresh it.', file=sys.stderr)
     job = {'rows': rows, 'motions': motions, 'flights': flights,
            'theme': 'light' if args.light else 'black', 'color_by': args.color_by,
-           'images': args.vehicle_images if args.vehicle_images.is_dir() else None,
+           'images': station.vehicle_images_dir(),
            'legend': list(legend.values()), 'width': args.width or (960 if gif else 1920), 'dir': str(frames_dir)}
     fmt = '%b %-d, %Y %H:%M UTC' if step < timedelta(hours=1) else '%b %-d, %Y'
     extra = f' ({len(slow)} port move{"s" * (len(slow) != 1)} in slow motion)' if slow else ''

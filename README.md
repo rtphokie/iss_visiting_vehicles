@@ -253,7 +253,6 @@ LL2's records go back to the first docking, in Dec. 1998
 | `--template` | off | Draw the blank template instead. |
 | `-i`, `--input FILE` | `docking_events.csv` | CSV from `iss-docking-events`. |
 | `-o`, `--output FILE` | `iss_status_<date>.png` or `iss_template.png` | Image to write. |
-| `--vehicle-images DIR` | `vehicle_images` | Folder of custom vehicle artwork (see below). |
 | `--light` | off | White background instead of black. |
 | `--color-by mission\|agency` | `mission` | Color vehicles by mission type, or by agency like the timeline. |
 
@@ -334,7 +333,9 @@ legend lists only the colors used on that date.
 
 ### Using your own vehicle artwork
 
-Put a PNG for each vehicle you want to replace in `vehicle_images/`. Each image
+Put a PNG for each vehicle you want to replace in a `vehicle_images/` folder in
+the directory you run the commands from. They're picked up automatically; there's
+no option to set. Each image
 should have:
 
 - a transparent background
@@ -446,7 +447,7 @@ uv run iss-animation --frames frames/
 | `-o`, `--output FILE` | `iss_animation.mp4` | `.mp4` needs ffmpeg (`brew install ffmpeg`); `.gif` doesn't. |
 | `--width PX` | 1920 (MP4), 960 (GIF) | Output width. |
 | `--frames DIR` | none | Also keep the PNG frames in this folder. |
-| `--light`, `--color-by`, `--vehicle-images` | | Same as `iss-station-diagram`. |
+| `--light`, `--color-by` | | Same as `iss-station-diagram`. |
 
 The legend lists every mission type that appears anywhere in the animation, so
 it doesn't flicker as vehicles come and go. The CSV has to cover the whole

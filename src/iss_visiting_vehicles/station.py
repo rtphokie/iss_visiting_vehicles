@@ -7,10 +7,9 @@ nadir ports. Sizes are approximate, in meters. The background is black by
 default; --light gives a white one.
 
 Vehicles come from the CSV written by iss-docking-events. Each family has a
-drawn icon in its agency's color. To use your own artwork instead, put a PNG
-named after the family (dragon.png, cygnus.png, progress.png, soyuz.png,
-htv-x.png, starliner.png, dream-chaser.png) in the --vehicle-images folder:
-transparent background, docking end on the LEFT, vehicle extending right.
+drawn icon in its mission color. Any PNGs found in ./vehicle_images replace
+those icons (dragon.png, progress.png, space-shuttle.png and so on; see the
+README): transparent background, docking end on the LEFT, vehicle extending right.
 
 Vehicles are colored by mission type by default: crewed (all return to Earth),
 cargo that returns to Earth, and cargo that burns up on reentry. --color-by
@@ -444,6 +443,14 @@ VARIANTS = {  # config -> (image name, length m, fallback image name)
     'Space Shuttle': ('space-shuttle', 14.1, None),  # belly to tail top; sized so the orbiter is 37 m long
     'Automated Transfer Vehicle (ATV)': ('atv', 10.3, None),
 }
+
+
+VEHICLE_IMAGES = Path('vehicle_images')
+
+
+def vehicle_images_dir():
+    """The folder of custom vehicle artwork, if there is one: ./vehicle_images."""
+    return VEHICLE_IMAGES if VEHICLE_IMAGES.is_dir() else None
 
 
 def vehicle_image(vehicle_images, visit):
@@ -1017,15 +1024,13 @@ def main(argv=None):
                     help='CSV from iss-docking-events (default: docking_events.csv)')
     ap.add_argument('-o', '--output', type=Path,
                     help='image to write (default: iss_template.png or iss_status_YYYY-MM-DD.png)')
-    ap.add_argument('--vehicle-images', type=Path, default=Path('vehicle_images'),
-                    help='folder of custom vehicle PNGs named by family (default: vehicle_images)')
     ap.add_argument('--light', action='store_true', help='white background instead of black')
     ap.add_argument('--color-by', choices=('mission', 'agency'), default='mission',
                     help='color vehicles by mission type (crew / cargo that returns / cargo that burns up) '
                          'or by agency (default: mission)')
     args = ap.parse_args(argv)
     theme = 'light' if args.light else 'black'
-    images = args.vehicle_images if args.vehicle_images.is_dir() else None
+    images = vehicle_images_dir()
 
     if args.template:
         out = args.output or Path('iss_template.png')
