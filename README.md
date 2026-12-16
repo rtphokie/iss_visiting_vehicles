@@ -131,8 +131,7 @@ runs cost a single API request whatever the window:
   but older corrections only show up after a refresh.
 
 Production, `--dev` and each `--station-id` get their own section of the
-cache. Delete the file to start over. A cache written before launch times
-were added is rebuilt once automatically, which costs about 2 requests.
+cache. Delete the file to start over.
 
 ### Rate limits and the dev server
 
@@ -228,7 +227,7 @@ Reading the chart:
 ## Station diagram
 
 `iss-station-diagram` draws the ISS with a spacecraft at every occupied port on
-a given date. Empty ports are shown as dashed outlines. With `--template` it
+a given date. Empty ports aren't drawn. With `--template` it
 draws the station with every port empty and labeled, as a base for your own
 graphics.
 
@@ -310,12 +309,12 @@ Earth, so three colors cover every case:
 | Green | Cargo, returns to Earth | Cargo Dragon, Dragon 1, Dream Chaser |
 | Orange | Cargo, burns up on reentry | Progress, Cygnus, HTV, HTV-X, ATV |
 
-Each label has three lines: the vehicle's name; its type, mission and other
-names LL2 has (for example "Crew Dragon 2 · Crew-13 · C213" or "Progress-MS ·
-95P", where 95P is the ISS flight number);
-and when it docked, with the days since. Names that repeat the first line are
-left out. Shuttles are labeled by orbiter and mission only: "Discovery" over
-"STS-133".
+Each label has up to three lines: the vehicle's name; its type, mission and
+other names LL2 has (for example "Crew Dragon 2 · Crew-13 · C213", or just "95P",
+the ISS flight number, under "Progress MS-34"); and when it docked, with the days
+since. Anything the first line already says is left out, so "Soyuz MS" never
+appears under "Soyuz MS-29", and a Soyuz often has no middle line at all.
+Shuttles are labeled by orbiter and mission only: "Discovery" over "STS-133".
 
 Each vehicle name is followed by a small flag for the operator's country,
 taken from the LL2 agency. Flags are drawn for the US, Russia, Japan, the
@@ -368,61 +367,61 @@ the nose points zenith.
 
 ## Animation
 
-`iss-animation` turns the station diagram into a video, with 4 frames per day
-by default.
+`iss-animation` turns the station diagram into a video: 4 frames per day while
+anything is moving, and 2 days per frame in between.
 
 - **Arrivals:** each vehicle slides in from outside the frame, along its port's
   axis. The slide starts at launch, ends at docking and eases to a stop at the
   port.
 - **Departures:** a vehicle slides back out from undocking until its mission
-  ends (landing or reentry), capped at a week.
-- **Port moves:** a vehicle moving to another port makes one continuous trip,
-  in real time. It backs straight out, flies a curve to line up with the new
-  port while turning to face it, then moves straight in, so it's only ever on
-  screen once.
-- **Slow motion for port moves:** a move takes about an hour, which would fall
-  between frames, so the clock slows down for it. It eases from the normal pace
-  down to under a minute per frame, plays the move over 3 seconds
-  (`--move-seconds`), then eases back up. While it's slowed, the title shows
-  the UTC time. For example, two weeks around Crew-9's move from Harmony
-  forward to zenith:
-
-  ```sh
-  uv run iss-docking-events --start 2024-01-01 -o since2024.csv
-  uv run iss-animation -i since2024.csv --start 2024-10-27 --end 2024-11-10 \
-      -o crew9_relocation.mp4
-  ```
+  ends (landing or reentry), capped at a week. If another vehicle is due at the
+  same port, the departure is sped up so the port is clear before the newcomer
+  appears.
 - **Durations:** each slide is proportional to the real flight (a 3-hour Soyuz
   fast-track, a day for Dragon, 2–4 days for Progress, Cygnus and HTV-X),
-  stretched 1.5× by default so it's easier to follow. Arrivals still end
-  exactly at docking and departures start exactly at undocking. Every slide
-  lasts at least 3 frames, so the fastest ones are still visible.
-- **Labels and outlines:** a vehicle is labeled only while docked. Empty ports
-  are an unlabeled dashed outline, which is hidden while a vehicle is arriving
-  at or leaving that port and appears once the last one is completely gone.
-- **Modules:** going back before 2021, modules fly in and out the same way.
-  Zvezda comes in from the aft, Destiny and Harmony from the front, and Rassvet
-  and Nauka from below. Pirs, Poisk and Prichal arrive attached to the Progress
-  that delivered them, and in July 2021 Pirs leaves still attached to Progress
-  MS-16. The ports appear with their module.
-- **Day counts:** a vehicle that moved ports keeps its original docking date and
-  day count.
+  stretched 1.5× by default (`--motion-scale`) so it's easier to follow.
+  Arrivals still end exactly at docking and departures start exactly at
+  undocking. Every slide lasts at least 3 frames.
+- **Port moves:** a vehicle moving to another port makes one continuous trip.
+  It backs straight out until clear of the station, travels around the outside
+  on a rounded path while turning to face the new port, then moves straight in.
+  A move takes about an hour, so the clock slows down for it: it eases down to
+  under a minute per frame, plays the move over 3 seconds (`--move-seconds`),
+  then eases back up. While it's slowed, the title shows the UTC time.
+- **Leaving and coming back:** a vehicle away for more than 12 hours before
+  docking again, like Progress M1-4 flying free for 25 days in 2000 to make
+  room for a Shuttle, slides out and back in instead of making a port move.
+- **Fast-forward:** when nothing has moved for 2 days, the clock speeds up to
+  2 days per frame (`--quiet-step`), easing in and out of it. The early years,
+  with months between dockings, go by in about a minute.
+- **Modules:** modules fly in and out the same way, starting with Zarya from
+  the aft on Nov. 20, 1998. Zvezda also comes in from the aft, Unity, Destiny
+  and Harmony from the front, and Rassvet and Nauka from below. Pirs, Poisk and
+  Prichal arrive attached to the Progress that delivered them, and in July 2021
+  Pirs leaves still attached to Progress MS-16. The ports appear with their
+  module.
+- **Labels:** a vehicle is labeled only while docked. Empty ports aren't drawn.
+  A vehicle that moved ports keeps its original docking date and day count.
 
 ```sh
 uv run iss-docking-events      # docking_events.csv, past 12 months
 uv run iss-animation           # iss_animation.mp4
 ```
 
-A year is 1,461 frames: about 51 seconds at the default 30 fps. It renders in
-under a minute on a 10-core Mac. More examples:
+A recent year is about 1,300 frames, roughly 45 seconds at the default 30 fps.
+The full history since 1998 is about 24,000 frames (13 minutes) and renders in
+about 12 minutes on a 10-core Mac. More examples:
 
 ```sh
-# A longer window: fetch it, then animate it
-uv run iss-docking-events --start 2022-01-01
-uv run iss-animation --start 2022-01-01
+# The whole history: fetch every record, then animate from Zarya's launch
+uv run iss-docking-events --start 1998-11-01
+uv run iss-animation --start 1998-11-20 -o iss_animation_history.mp4
 
-# One frame per day, shorter video (slides get coarser)
-uv run iss-animation --step 1 --fps 10
+# Two weeks around Crew-9's move from Harmony forward to zenith
+uv run iss-animation --start 2024-10-27 --end 2024-11-10 -o crew9_relocation.mp4
+
+# Every frame a quarter day apart, with no fast-forward
+uv run iss-animation --quiet-step 0
 
 # No sliding: vehicles appear and vanish at docking and undocking
 uv run iss-animation --no-motion
@@ -438,7 +437,8 @@ uv run iss-animation --frames frames/
 | --- | --- | --- |
 | `--start YYYY-MM-DD[THH:MM]` | 12 months before `--end` | First frame, UTC. |
 | `--end YYYY-MM-DD[THH:MM]` | today | Last frame, UTC. |
-| `--step DAYS` | `0.25` | Days between frames. Fractions are allowed. |
+| `--step DAYS` | `0.25` | Days between frames while anything is moving. Fractions are allowed. |
+| `--quiet-step DAYS` | `2` | Days between frames when nothing is moving. `0` always uses `--step`. |
 | `--fps N` | `30` | Frames per second. |
 | `--motion-scale X` | `1.5` | Slide length as a multiple of the real flight time. `1` is true to life. |
 | `--move-seconds S` | `3` | How long each port move plays on screen. `0` turns off the slow motion. |

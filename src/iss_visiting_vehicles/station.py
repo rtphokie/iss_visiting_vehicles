@@ -108,7 +108,7 @@ def _t(s):
 
 # When each module group was part of the station: (group, arrived, left or None), UTC.
 MODULE_TIMELINE = [
-    ('Zarya', _t('1998-11-20T09:40'), None),
+    ('Zarya', _t('1998-11-21T00:00'), None),
     ('Unity', _t('1998-12-07T02:07'), None),
     ('PMA-2@Unity', _t('1998-12-07T02:07'), _t('2001-02-10T15:50')),
     ('Zvezda', _t('2000-07-26T00:45'), None),
@@ -129,6 +129,9 @@ MODULE_TIMELINE = [
 # flight, direction they fly from or to, not before). A module delivered or removed by a Progress
 # flies with it instead (found from the docking data). Internal moves (PMA-2) just switch.
 MODULE_FLIGHTS = [
+    # Zarya, the first module: launched Nov 20, 1998 at 06:40 UTC. It flies in from the aft (where
+    # Zvezda later joins it) through its first day, so the video opens on an empty frame.
+    (('Zarya',), 'in', _t('1998-11-21T00:00'), _t('1998-11-20T06:40'), (-1, 0, 0), None),
     (('Unity', 'PMA-2@Unity'), 'in', _t('1998-12-07T02:07'), _t('1998-12-04T08:35'), (1, 0, 0), None),
     (('Zvezda',), 'in', _t('2000-07-26T00:45'), _t('2000-07-12T04:56'), (-1, 0, 0), None),
     (('Destiny',), 'in', _t('2001-02-10T15:50'), _t('2001-02-07T23:13'), (1, 0, 0), None),
@@ -572,6 +575,16 @@ def bounds():
     return (min(xs), min(zs)), (max(xs), max(zs))
 
 
+DIM = 0.7  # how far a legend entry for a type not on screen fades toward the background
+
+
+def mix(color, toward, f):
+    """`color` moved fraction f of the way to `toward` (both '#rrggbb')."""
+    a = [int(color[i:i + 2], 16) for i in (1, 3, 5)]
+    b = [int(toward[i:i + 2], 16) for i in (1, 3, 5)]
+    return '#' + ''.join(f'{round(x + (y - x) * f):02x}' for x, y in zip(a, b))
+
+
 def theme_for(name):
     t = dict(THEMES['light' if name == 'light' else 'dark'])
     if name == 'black':
@@ -662,7 +675,8 @@ def render_image(occupancy, title, theme_name='light', vehicle_images=None, temp
         length = vehicle_image(vehicle_images, m['visit'])[1]
         if m['mode'] == 'move':
             sp, sd = PORTS[m['from_port']]
-            at, dv = relocation_pose(c, c.project(sp), c.direction(sd), origin, dv, length, m['progress'])
+            at, dv = relocation_pose(c, c.project(sp), c.direction(sd), origin, dv, length, m['progress'],
+                                     station_box(c, present))
         else:
             shift = m['out'] * (exit_distance(c, origin, dv) + (length + 2) * c.k)
             at = (origin[0] + dv[0] * shift, origin[1] + dv[1] * shift)
@@ -686,23 +700,30 @@ def render_image(occupancy, title, theme_name='light', vehicle_images=None, temp
         # only once the last vehicle is completely gone.
         if any(name in (m['port'], m.get('from_port')) for m in moving):
             continue
+        if not template:  # only the blank template outlines and names empty ports
+            continue
         to_px = c.frame(origin, dv)
         dashed(c, [to_px(u, v) for u, v in rounded_rect(0.3, SLOT_LENGTH, SLOT_WIDTH / 2, r=0.6)], t['slot'])
-        if template:  # the blank template names every port; status diagrams leave empty ones unlabeled
-            label_port(c, origin, dv, SLOT_LENGTH, name, 'available', t, muted=True, shift=LABEL_SHIFT.get(name))
+        label_port(c, origin, dv, SLOT_LENGTH, name, 'available', t, muted=True, shift=LABEL_SHIFT.get(name))
 
     # Title and legend.
     c.text((40 * SS, 36 * SS), title, TITLE_PT, t['ink'], bold=True, halo=False)
     if not template:
         x, cy = 40 * SS, (66 + TITLE_PT) * SS
         shown = legend if legend is not None else occupancy.values()
-        for _, slot, name in sorted({color_key(v, color_by) for v in shown},
-                                    key=lambda k: k[0]):
+        # The animation's legend lists every type in the video; types not on screen right now
+        # (docked or moving) are dimmed.
+        here = {color_key(v, color_by) for v in list(occupancy.values()) + [m['visit'] for m in moving or ()]}
+        for key in sorted({color_key(v, color_by) for v in shown}, key=lambda k: k[0]):
+            _, slot, name = key
             color = t['series'][slot] if slot is not None else t['other']
+            ink = t['ink2']
+            if key not in here:
+                color, ink = mix(color, t['surface'], DIM), mix(ink, t['surface'], DIM)
             half = LEGEND_PT * SS // 2
             c.draw.rounded_rectangle([x, cy - half, x + 2 * half, cy + half], radius=4 * SS, fill=color)
             box = c.text((x + 2 * half + 10 * SS, cy), name,
-                         LEGEND_PT, t['ink2'], anchor='lm', halo=False)
+                         LEGEND_PT, ink, anchor='lm', halo=False)
             x = box[2] + 30 * SS
     direction_labels(c, t)
     return c.finish().convert('RGB')
@@ -751,29 +772,69 @@ def draw_vehicle(c, visit, origin, dv, t, vehicle_images, color_by):
     return length
 
 
-def relocation_pose(c, a, da, b, db, length, p):
+def station_box(c, groups):
+    """Pixel box around the station as configured, including room for a vehicle at every open port."""
+    pts = [c.project(q) for _, p0, p1, dia, g in MODULES if g in groups for q in (p0, p1)]
+    for name, (p, d) in PORTS.items():
+        if port_open(name, groups):
+            pts.append(c.project(tuple(pi + di * (SLOT_LENGTH + 1) for pi, di in zip(p, d))))
+    xs, ys = [q[0] for q in pts], [q[1] for q in pts]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def relocation_pose(c, a, da, b, db, length, p, box):
     """Where a vehicle moving from port a (facing da) to port b (facing db) is, and which way it
-    faces, at progress p (0 to 1). It backs straight out, flies a curve to line up with the new
-    port while turning, then moves straight in: a quarter, half and quarter of the time."""
-    clear = (length + 3) * c.k
-    a_out = (a[0] + da[0] * clear, a[1] + da[1] * clear)
-    b_out = (b[0] + db[0] * clear, b[1] + db[1] * clear)
-    smooth = lambda x: x * x * (3 - 2 * x)
-    lerp = lambda u, v, x: (u[0] + (v[0] - u[0]) * x, u[1] + (v[1] - u[1]) * x)
-    if p < 0.25:
-        return lerp(a, a_out, smooth(p / 0.25)), da
-    if p >= 0.75:
-        return lerp(b_out, b, smooth((p - 0.75) / 0.25)), db
-    x = smooth((p - 0.25) / 0.5)
-    # Cubic Bezier: leaves along da and arrives along -db, swinging wide around the station.
-    c1 = (a_out[0] + da[0] * clear, a_out[1] + da[1] * clear)
-    c2 = (b_out[0] + db[0] * clear, b_out[1] + db[1] * clear)
-    w = ((1 - x) ** 3, 3 * (1 - x) ** 2 * x, 3 * (1 - x) * x * x, x ** 3)
-    pos = tuple(sum(wi * pt[i] for wi, pt in zip(w, (a_out, c1, c2, b_out))) for i in (0, 1))
-    # Turn the shorter way from da to db.
+    faces, at progress p (0 to 1). It backs straight out until clear of the station (`box`, from
+    station_box), travels around the outside with rounded corners, and moves straight in. Speed
+    eases in and out over the whole trip; the vehicle turns while it travels around."""
+    margin = 2 * c.k
+    x0, y0, x1, y1 = box[0] - margin, box[1] - margin, box[2] + margin, box[3] + margin
+
+    def clear_of_box(q, d):  # step from q along d until outside the box (axis-aligned directions)
+        if abs(d[0]) >= abs(d[1]):
+            return ((x1 if d[0] > 0 else x0), q[1])
+        return (q[0], (y1 if d[1] > 0 else y0))
+
+    a_out, b_out = clear_of_box(a, da), clear_of_box(b, db)
+    dot = da[0] * db[0] + da[1] * db[1]
+    if dot > 0.5:        # same side: straight across
+        route = [a, a_out, b_out, b]
+    elif dot > -0.5:     # adjacent sides: one corner, outside the box
+        corner = (b_out[0], a_out[1]) if abs(da[0]) < abs(da[1]) else (a_out[0], b_out[1])
+        route = [a, a_out, corner, b_out, b]
+    else:                # opposite sides: around whichever end is nearer
+        if abs(da[0]) < abs(da[1]):   # top/bottom: go around the left or right end
+            end = x0 if (a[0] - x0) + (b[0] - x0) < (x1 - a[0]) + (x1 - b[0]) else x1
+            route = [a, a_out, (end, a_out[1]), (end, b_out[1]), b_out, b]
+        else:
+            end = y0 if (a[1] - y0) + (b[1] - y0) < (y1 - a[1]) + (y1 - b[1]) else y1
+            route = [a, a_out, (a_out[0], end), (b_out[0], end), b_out, b]
+    # Round the corners (Chaikin): the ends stay put, and the back-out and approach stay straight
+    # until they near their corner.
+    for _ in range(4):
+        pts = [route[0]]
+        for u, v in zip(route, route[1:]):
+            pts += [(0.75 * u[0] + 0.25 * v[0], 0.75 * u[1] + 0.25 * v[1]),
+                    (0.25 * u[0] + 0.75 * v[0], 0.25 * u[1] + 0.75 * v[1])]
+        route = pts + [route[-1]]
+    # Walk the route by distance, easing in and out.
+    seg = [math.dist(u, v) for u, v in zip(route, route[1:])]
+    total = sum(seg) or 1
+    target = p * p * (3 - 2 * p) * total
+    pos, walked = route[-1], 0
+    for (u, v), dl in zip(zip(route, route[1:]), seg):
+        if dl and walked + dl >= target:
+            f = (target - walked) / dl
+            pos = (u[0] + (v[0] - u[0]) * f, u[1] + (v[1] - u[1]) * f)
+            break
+        walked += dl
+    # Face da while backing out, db while moving in, and turn in between (the shorter way).
+    out_end, in_start = math.dist(a, a_out) * 0.6, total - math.dist(b, b_out) * 0.6
+    turn_x = min(1, max(0, (target - out_end) / max(1, in_start - out_end)))
+    turn_x = turn_x * turn_x * (3 - 2 * turn_x)
     ang_a, ang_b = math.atan2(da[1], da[0]), math.atan2(db[1], db[0])
     turn = (ang_b - ang_a + math.pi) % (2 * math.pi) - math.pi
-    ang = ang_a + turn * x
+    ang = ang_a + turn * turn_x
     return pos, (math.cos(ang), math.sin(ang))
 
 
@@ -875,13 +936,19 @@ def label_name(visit):
 
 def vehicle_subtitle(visit):
     """Type, then mission and other names LL2 has that the first line doesn't already say:
-    'Crew Dragon 2 · Crew-13 · C213', 'Progress-MS · 95P'. Shuttles get just the mission
+    'Crew Dragon 2 · Crew-13 · C213', and just '95P' under 'Progress MS-29'. Can be empty. Shuttles get just the mission
     ('STS-133'): the picture shows the type, and the orbiter is already named."""
     name = label_name(visit)
     config = visit.get('vehicle_config') or ''
     shuttle = config == 'Space Shuttle'
-    parts = [TYPE_NAMES.get(config, config)] if config and not shuttle else []
-    seen = lambda text: any(text.lower() in p.lower() for p in [name] + parts)
+    # Words, plus each one without its digits, so 'Soyuz TMA-M' counts as said by 'Soyuz TMA-08M'.
+    words = lambda text: {v for w in re.findall(r'[a-z0-9]+', text.lower()) for v in (w, re.sub(r'\d', '', w)) if v}
+    # Every word already in the first line or an earlier part ('Soyuz MS' under 'Soyuz MS-13'):
+    # nothing new, so leave it out.
+    seen = lambda text: words(text) <= words(' '.join([name] + parts))
+    parts = []
+    if config and not shuttle and not seen(TYPE_NAMES.get(config, config)):
+        parts.append(TYPE_NAMES.get(config, config))
 
     def add(text):
         text = (text or '').strip()
@@ -947,8 +1014,14 @@ def label_port(c, origin, d, length, line1, line2, t, muted=False, shift=None, f
     b2 = details_box(y2)
     left, right = min(b1[0] - pre, b2[0]), max(b1[2] + post, b2[2])
     edge = 70 * SS  # clear of the FORWARD and AFT labels
-    dx = min(0, c.img.width - edge - right) or max(0, edge - left)
-    x, x1 = x + dx, x1 + dx
+    if left < edge or right > c.img.width - edge:
+        # Pin the block to the edge, aligned to it, so it holds still as the day count changes width.
+        if left < edge:
+            x, x1 = edge, edge + pre
+            anchor1, anchor2 = 'l' + anchor1[1], 'l' + anchor2[1]
+        else:
+            x, x1 = c.img.width - edge, c.img.width - edge - post
+            anchor1, anchor2 = 'r' + anchor1[1], 'r' + anchor2[1]
     for _ in range(40):
         b1 = c.draw.textbbox((x1, y1), line1, font=font1, anchor=anchor1)
         b1 = (b1[0] - pre, b1[1], b1[2] + post, b1[3])

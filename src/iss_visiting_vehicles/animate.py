@@ -25,6 +25,11 @@ from . import station
 _job = {}  # per-worker settings, set by _init
 MAX_DEPARTURE = timedelta(days=7)    # some vehicles fly free for weeks after leaving; don't drag it out
 DEFAULT_DEPARTURE = timedelta(days=1)  # when LL2 has no mission end
+# Back at a port more than this long after undocking (Progress M1-4 flew free for 25 days in 2000
+# to make room for a Shuttle): animate it as leaving and coming back, not as one port move.
+FREE_FLIGHT = timedelta(hours=12)
+FREE_FLIGHT_SLIDE = timedelta(days=3)  # longest the leave and the return each take on screen
+QUIET_PAD = timedelta(days=2)          # normal speed this long before and after anything moves
 
 
 def build_motions(rows, min_motion, scale=1.0):
@@ -42,8 +47,12 @@ def build_motions(rows, min_motion, scale=1.0):
         before = [x for x in legs if x['docking'] < r['docking']]
         after = [x for x in legs if x['docking'] > r['docking']]
         # Arrival: from launch, or from leaving the previous port if this is a relocation.
-        relocating = bool(before and before[-1].get('departure'))
-        if relocating:
+        prev_left = station.parse_time(before[-1].get('departure')) if before else None
+        relocating = bool(prev_left and docked - prev_left <= FREE_FLIGHT)
+        returning = bool(prev_left and not relocating)   # back after flying free
+        if returning:
+            start = docked - min((docked - prev_left) / 2, FREE_FLIGHT_SLIDE)
+        elif relocating:
             start = station.parse_time(before[-1]['departure'])
         elif r.get('launch_time'):
             start = station.parse_time(r['launch_time'])
@@ -55,16 +64,43 @@ def build_motions(rows, min_motion, scale=1.0):
             source = station.resolve_port(before[-1]['port'], station.parse_time(before[-1]['docking']))
             motions.append({'row': r, 'port': port, 'mode': 'move', 'from_port': source, 'start': start,
                             'end': max(docked, start + timedelta(minutes=1))})
+        elif returning:
+            motions.append({'row': r, 'port': port, 'mode': 'in', 'start': start, 'end': docked})
         elif start is not None:
             span = max((docked - start) * scale, min_motion)
             motions.append({'row': r, 'port': port, 'mode': 'in', 'start': docked - span, 'end': docked})
         # Departure: until the end of the mission. A move to another port is the next leg's 'move'.
-        if departed and not after:
+        next_docked = station.parse_time(after[0]['docking']) if after else None
+        if departed and next_docked and next_docked - departed > FREE_FLIGHT:
+            # Flies free, then comes back (the next leg's 'in').
+            span = max(min((next_docked - departed) / 2, FREE_FLIGHT_SLIDE), min(min_motion, (next_docked - departed) / 2))
+            motions.append({'row': r, 'port': port, 'mode': 'out', 'start': departed, 'end': departed + span})
+        elif departed and not after:
             mission_end = station.parse_time(r.get('mission_end'))
             end = mission_end if mission_end and mission_end > departed else departed + DEFAULT_DEPARTURE
             end = min(end, departed + MAX_DEPARTURE)
             span = max((end - departed) * scale, min_motion)
             motions.append({'row': r, 'port': port, 'mode': 'out', 'start': departed, 'end': departed + span})
+    return clear_port_traffic(motions, min_motion)
+
+
+def clear_port_traffic(motions, min_motion):
+    """Keep a departing vehicle out of the way of the next arrival at the same port: its exit
+    slide is sped up to finish before the newcomer appears. If they are too close for both to
+    take min_motion, the time between undocking and docking is split between them."""
+    arrivals = sorted((m for m in motions if m['mode'] in ('in', 'move')), key=lambda m: m['start'])
+    for out in (m for m in motions if m['mode'] == 'out'):
+        nxt = next((a for a in arrivals if a['port'] == out['port'] and a['end'] > out['start']
+                    and a['start'] < out['end']), None)
+        if nxt is None:
+            continue
+        if nxt['start'] - out['start'] >= min_motion:
+            out['end'] = nxt['start']
+        else:
+            mid = out['start'] + (nxt['end'] - out['start']) / 2
+            out['end'] = max(mid, out['start'] + timedelta(minutes=1))
+            if nxt['mode'] == 'in':
+                nxt['start'] = max(nxt['start'], out['end'])
     return motions
 
 
@@ -107,12 +143,17 @@ def modules_at(flights, moving, when):
 RAMP = 0.4  # near a slowed-down stretch, each step is at most this fraction of the time still to go
 
 
-def timeline(start, end, step, slow):
+def timeline(start, end, step, slow, quiet=None, busy=()):
     """Frame times from start to end, `step` apart, except inside each (begin, finish, fine_step) in
     `slow`, where frames are fine_step apart. The step shrinks and grows smoothly on either side,
-    so the clock eases into and out of slow motion instead of jumping. Returns (time, step) pairs."""
+    so the clock eases into and out of slow motion instead of jumping. With `quiet`, frames are
+    that far apart outside the (begin, finish) stretches in `busy` (when something is moving), and
+    `step` apart inside them, easing between the two the same way. Returns (time, step) pairs."""
+    slow = list(slow) + [(b, f, step) for b, f in busy] if quiet and quiet > step else slow
+    top = quiet if quiet and quiet > step else step
+
     def allowed(t):
-        best = step
+        best = top
         for begin, finish, fine in slow:
             gap = (begin - t) if t < begin else (t - finish) if t > finish else timedelta(0)
             best = min(best, fine + gap * RAMP)
@@ -189,6 +230,8 @@ def main(argv=None):
                     help='stretch each slide to this multiple of the real flight time (default: 1.5)')
     ap.add_argument('--move-seconds', type=float, default=3,
                     help='slow the clock so each port move takes this long on screen (default: 3; 0 = no slowing)')
+    ap.add_argument('--quiet-step', type=float, default=2,
+                    help='days per frame while nothing is moving (default: 2; 0 = always --step)')
     ap.add_argument('--no-motion', action='store_true',
                     help="don't slide vehicles in and out; they appear and vanish at docking and undocking")
     ap.add_argument('--hold', type=float, default=2, help='seconds to hold the last frame (default: 2)')
@@ -226,7 +269,9 @@ def main(argv=None):
                 fine = (m['end'] - m['start']) / max(1, args.move_seconds * args.fps)
                 if fine < step:
                     slow.append((m['start'], m['end'], fine))
-    frames = timeline(start, end, step, slow)
+    quiet = timedelta(days=args.quiet_step) if args.quiet_step > 0 else None
+    busy = [(m['start'] - QUIET_PAD, m['end'] + QUIET_PAD) for m in motions + flights]
+    frames = timeline(start, end, step, slow, quiet, busy)
     days = [when for when, _ in frames]
 
     # One legend for the whole animation: every vehicle that appears in any frame.
